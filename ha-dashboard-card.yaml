@@ -1,0 +1,286 @@
+# Home Assistant dashboard card for the Azur 540A + 640C controller.
+# Paste into a dashboard: Edit dashboard -> + Add card -> Manual, replace all.
+#
+# Entity IDs below assume HA named them from the device name "Azur 540A"
+# (e.g. button.living_room_azur_540a_cd_play). If a tile shows "Entity not available",
+# check the real ID under Settings -> Devices -> Azur 540A and fix it here.
+
+type: vertical-stack
+cards:
+  # ---------- Amp ----------
+  - type: heading
+    heading: Amplifier
+    icon: mdi:amplifier
+  # Power toggle. Lit = HA thinks the amp is on. The amp can't report its
+  # state, so after using the real remote this can be out of step; tap twice.
+  - type: button
+    entity: switch.living_room_azur_540a_amp_power
+    name: Power
+    icon: mdi:power
+    show_state: true
+    state_color: true
+    tap_action:
+      action: toggle
+  # Input: radio-style. Each input has two variants (selected / not
+  # selected); only one shows at a time.
+  - type: grid
+    columns: 5
+    square: false
+    cards:
+      - type: conditional
+        conditions:
+          - condition: state
+            entity: select.living_room_azur_540a_amp_input
+            state: "CD"
+        card:
+          type: button
+          name: CD
+          icon: mdi:radiobox-marked
+          tap_action:
+            action: perform-action
+            perform_action: select.select_option
+            target:
+              entity_id: select.living_room_azur_540a_amp_input
+            data:
+              option: "CD"
+      - type: conditional
+        conditions:
+          - condition: state
+            entity: select.living_room_azur_540a_amp_input
+            state_not: "CD"
+        card:
+          type: button
+          name: CD
+          icon: mdi:radiobox-blank
+          tap_action:
+            action: perform-action
+            perform_action: select.select_option
+            target:
+              entity_id: select.living_room_azur_540a_amp_input
+            data:
+              option: "CD"
+      - type: conditional
+        conditions:
+          - condition: state
+            entity: select.living_room_azur_540a_amp_input
+            state: "Tuner"
+        card:
+          type: button
+          name: Tuner
+          icon: mdi:radiobox-marked
+          tap_action:
+            action: perform-action
+            perform_action: select.select_option
+            target:
+              entity_id: select.living_room_azur_540a_amp_input
+            data:
+              option: "Tuner"
+      - type: conditional
+        conditions:
+          - condition: state
+            entity: select.living_room_azur_540a_amp_input
+            state_not: "Tuner"
+        card:
+          type: button
+          name: Tuner
+          icon: mdi:radiobox-blank
+          tap_action:
+            action: perform-action
+            perform_action: select.select_option
+            target:
+              entity_id: select.living_room_azur_540a_amp_input
+            data:
+              option: "Tuner"
+      - type: conditional
+        conditions:
+          - condition: state
+            entity: select.living_room_azur_540a_amp_input
+            state: "Aux/Phono"
+        card:
+          type: button
+          name: Aux
+          icon: mdi:radiobox-marked
+          tap_action:
+            action: perform-action
+            perform_action: select.select_option
+            target:
+              entity_id: select.living_room_azur_540a_amp_input
+            data:
+              option: "Aux/Phono"
+      - type: conditional
+        conditions:
+          - condition: state
+            entity: select.living_room_azur_540a_amp_input
+            state_not: "Aux/Phono"
+        card:
+          type: button
+          name: Aux
+          icon: mdi:radiobox-blank
+          tap_action:
+            action: perform-action
+            perform_action: select.select_option
+            target:
+              entity_id: select.living_room_azur_540a_amp_input
+            data:
+              option: "Aux/Phono"
+      - type: conditional
+        conditions:
+          - condition: state
+            entity: select.living_room_azur_540a_amp_input
+            state: "DVD"
+        card:
+          type: button
+          name: DVD
+          icon: mdi:radiobox-marked
+          tap_action:
+            action: perform-action
+            perform_action: select.select_option
+            target:
+              entity_id: select.living_room_azur_540a_amp_input
+            data:
+              option: "DVD"
+      - type: conditional
+        conditions:
+          - condition: state
+            entity: select.living_room_azur_540a_amp_input
+            state_not: "DVD"
+        card:
+          type: button
+          name: DVD
+          icon: mdi:radiobox-blank
+          tap_action:
+            action: perform-action
+            perform_action: select.select_option
+            target:
+              entity_id: select.living_room_azur_540a_amp_input
+            data:
+              option: "DVD"
+      - type: conditional
+        conditions:
+          - condition: state
+            entity: select.living_room_azur_540a_amp_input
+            state: "AV/MD"
+        card:
+          type: button
+          name: AV/MD
+          icon: mdi:radiobox-marked
+          tap_action:
+            action: perform-action
+            perform_action: select.select_option
+            target:
+              entity_id: select.living_room_azur_540a_amp_input
+            data:
+              option: "AV/MD"
+      - type: conditional
+        conditions:
+          - condition: state
+            entity: select.living_room_azur_540a_amp_input
+            state_not: "AV/MD"
+        card:
+          type: button
+          name: AV/MD
+          icon: mdi:radiobox-blank
+          tap_action:
+            action: perform-action
+            perform_action: select.select_option
+            target:
+              entity_id: select.living_room_azur_540a_amp_input
+            data:
+              option: "AV/MD"
+  - type: grid
+    columns: 3
+    square: false
+    cards:
+      - type: button
+        name: Vol −
+        icon: mdi:volume-minus
+        tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.living_room_azur_540a_amp_volume_down
+      - type: button
+        name: Vol +
+        icon: mdi:volume-plus
+        tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.living_room_azur_540a_amp_volume_up
+      - type: button
+        entity: switch.living_room_azur_540a_amp_mute
+        name: Mute
+        icon: mdi:volume-mute
+        show_state: false
+        state_color: true
+        tap_action:
+          action: toggle
+
+  # ---------- CD ----------
+  - type: heading
+    heading: CD player
+    icon: mdi:disc-player
+  - type: grid
+    columns: 5
+    square: true
+    cards:
+      - type: button
+        icon: mdi:skip-previous
+        show_name: false
+        tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.living_room_azur_540a_cd_previous_track
+      - type: button
+        icon: mdi:play
+        show_name: false
+        tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.living_room_azur_540a_cd_play
+      - type: button
+        icon: mdi:pause
+        show_name: false
+        tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.living_room_azur_540a_cd_pause
+      - type: button
+        icon: mdi:stop
+        show_name: false
+        tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.living_room_azur_540a_cd_stop
+      - type: button
+        icon: mdi:skip-next
+        show_name: false
+        tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.living_room_azur_540a_cd_next_track
+  - type: grid
+    columns: 2
+    square: false
+    cards:
+      - type: button
+        entity: switch.living_room_azur_540a_cd_power
+        name: Power
+        icon: mdi:power
+        show_state: true
+        state_color: true
+        tap_action:
+          action: toggle
+      - type: button
+        name: Eject
+        icon: mdi:eject
+        tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.living_room_azur_540a_cd_eject

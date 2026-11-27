@@ -1,0 +1,353 @@
+# Cambridge Audio Azur 540A + 640C controller (ESPHome)
+#
+# Wiring (RCA pigtails: centre pin = signal, outer shield = ground):
+#   SEND:   GPIO4 ──1kΩ──► 540A Control Bus IN  (centre pin)
+#   CHAIN:  540A Control Bus OUT ──► 640C Control Bus IN
+#   LISTEN (optional, to see echoes): a Control Bus OUT (centre)
+#           ──2.2kΩ──┬── GPIO14
+#                    └─3.2kΩ── GND
+#   All shields ──► ESP32 GND
+#
+# Control Bus = unmodulated IR codes, TTL, positive logic (idle low, active high).
+# Each unit loops codes received on Control Bus IN out of Control Bus OUT,
+# but NOT codes from its own front-panel IR sensor.
+#
+# Amp (540A): RC-5, address 16. Codes from Cambridge's Azur IR code sheets;
+#   volume, power, mute and inputs confirmed on this amp.
+# CD (640C):  NECx, address A0 A0 (bytes), command + inverted command.
+#   NECx = NEC bit timings with a 4.5 ms header instead of 9 ms; ESPHome
+#   calls this framing "Samsung". Format found in the LIRC recording of the
+#   RC-340AC/540AC/640AC remote (github.com/probonopd/lirc-remotes).
+#   Plain NEC (9 ms header) only works for power/brightness on the 640C.
+
+esphome:
+  name: azur-540a
+  friendly_name: Azur 540A
+
+esp32:
+  board: esp32dev
+
+logger:
+  level: DEBUG
+
+api:
+  encryption:
+    key: !secret api_key
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:   # fallback hotspot if Wi-Fi fails
+    ssid: "Azur540A Fallback"
+    password: !secret ap_password
+
+captive_portal:
+
+# Web page at http://azur-540a.local/
+web_server:
+  port: 80
+  version: 3
+  auth:
+    username: !secret web_username
+    password: !secret web_password
+
+# ---------- SEND: into Control Bus In ----------
+remote_transmitter:
+  id: tx_bus
+  pin: GPIO4
+  carrier_duty_percent: 100%   # 100% = no carrier (unmodulated)
+  non_blocking: true
+
+script:
+  # RC-5 (amp)
+  - id: send_rc5
+    mode: queued
+    max_runs: 10
+    parameters:
+      addr: int
+      cmd: int
+    then:
+      - remote_transmitter.transmit_rc5:
+          address: !lambda "return addr;"
+          command: !lambda "return cmd;"
+      - delay: 120ms   # one RC-5 frame period, so queued codes don't collide
+
+  # Like holding a remote button: repeat the same frame (same toggle bit)
+  # every 113.8 ms, the RC-5 repeat period.
+  - id: send_rc5_held
+    mode: queued
+    max_runs: 4
+    parameters:
+      addr: int
+      cmd: int
+      times: int
+    then:
+      - remote_transmitter.transmit_rc5:
+          address: !lambda "return addr;"
+          command: !lambda "return cmd;"
+          repeat:
+            times: !lambda "return times;"
+            wait_time: 89ms   # 113.8 ms period minus the 24.9 ms frame
+      - delay: 120ms
+
+  # NECx (CD player): address bytes A0 A0, then command and ~command.
+  # NEC sends each byte LSB-first; ESPHome's Samsung encoder sends the 32-bit
+  # value MSB-first, so each byte is bit-reversed here.
+  # Example: Play (0x15) -> 0x0505A857, matching the LIRC recording.
+  - id: send_necx
+    mode: queued
+    max_runs: 10
+    parameters:
+      cmd: int
+    then:
+      - remote_transmitter.transmit_samsung:
+          data: !lambda |-
+            auto rev = [](uint8_t b) -> uint8_t {
+              b = (b & 0xF0) >> 4 | (b & 0x0F) << 4;
+              b = (b & 0xCC) >> 2 | (b & 0x33) << 2;
+              b = (b & 0xAA) >> 1 | (b & 0x55) << 1;
+              return b;
+            };
+            const uint8_t addr_lo = 0xA0, addr_hi = 0xA0;
+            uint8_t c = (uint8_t) cmd;
+            return ((uint64_t) rev(addr_lo) << 24) | ((uint64_t) rev(addr_hi) << 16)
+                 | ((uint64_t) rev(c) << 8) | rev((uint8_t) ~c);
+          nbits: 32
+      - delay: 120ms
+
+# ---------- LISTEN (optional): from a Control Bus Out ----------
+remote_receiver:
+  pin:
+    number: GPIO14
+    inverted: false            # positive logic
+  dump: [rc5, samsung]
+  on_rc5:
+    then:
+      - text_sensor.template.publish:
+          id: last_code
+          state: !lambda |-
+            char buf[32];
+            snprintf(buf, sizeof(buf), "RC5 addr=%u cmd=%u", x.address, x.command);
+            return std::string(buf);
+  on_samsung:
+    then:
+      - text_sensor.template.publish:
+          id: last_code
+          state: !lambda |-
+            char buf[32];
+            snprintf(buf, sizeof(buf), "NECx 0x%08llX", (unsigned long long) x.data);
+            return std::string(buf);
+
+text_sensor:
+  - platform: template
+    id: last_code
+    name: "Last Control Bus code"
+    entity_category: diagnostic
+
+# ---------- Amp: power, mute, input ----------
+# The amp can't report its state, so these are "assumed state" controls.
+# restore_mode DISABLED: never send codes when the ESP32 boots.
+switch:
+  - platform: template
+    name: "Amp Power"
+    icon: mdi:power
+    optimistic: true
+    assumed_state: true
+    restore_mode: DISABLED
+    turn_on_action:
+      - script.execute: { id: send_rc5, addr: 16, cmd: 14 }
+    turn_off_action:
+      - script.execute: { id: send_rc5, addr: 16, cmd: 15 }
+  - platform: template
+    name: "Amp Mute"
+    icon: mdi:volume-mute
+    optimistic: true
+    assumed_state: true
+    restore_mode: DISABLED
+    turn_on_action:
+      - script.execute: { id: send_rc5, addr: 16, cmd: 50 }
+    turn_off_action:
+      - script.execute: { id: send_rc5, addr: 16, cmd: 51 }
+
+  - platform: template
+    name: "CD Power"
+    icon: mdi:disc-player
+    optimistic: true
+    assumed_state: true
+    restore_mode: DISABLED
+    turn_on_action:
+      - script.execute: { id: send_necx, cmd: 0x46 }
+    turn_off_action:
+      - script.execute: { id: send_necx, cmd: 0x45 }
+
+select:
+  - platform: template
+    name: "Amp Input"
+    icon: mdi:import
+    optimistic: true
+    options:
+      - "CD"
+      - "Tuner"
+      - "Aux/Phono"
+      - "DVD"
+      - "AV/MD"
+    set_action:
+      - script.execute:
+          id: send_rc5
+          addr: 16
+          cmd: !lambda |-
+            if (x == "CD") return 5;
+            if (x == "Tuner") return 3;
+            if (x == "Aux/Phono") return 4;
+            if (x == "DVD") return 1;
+            return 2;  // AV/MD
+
+button:
+  # ----- Amp -----
+  # Tape Monitor is a mode layered on the current input; code 0 toggles it.
+  - platform: template
+    name: "Amp Tape Monitor"
+    icon: mdi:cassette
+    on_press:
+      - script.execute: { id: send_rc5, addr: 16, cmd: 0 }
+  - platform: template
+    name: "Amp Volume Up"
+    icon: mdi:volume-plus
+    on_press:
+      - script.execute:
+          id: send_rc5_held
+          addr: 16
+          cmd: 16
+          times: !lambda "return (int) id(volume_step).state;"
+  - platform: template
+    name: "Amp Volume Down"
+    icon: mdi:volume-minus
+    on_press:
+      - script.execute:
+          id: send_rc5_held
+          addr: 16
+          cmd: 17
+          times: !lambda "return (int) id(volume_step).state;"
+
+  # ----- CD player (NECx via amp OUT -> 640C IN) -----
+  - platform: template
+    name: "CD Play"
+    icon: mdi:play
+    on_press:
+      - script.execute: { id: send_necx, cmd: 0x15 }
+  - platform: template
+    name: "CD Pause"
+    icon: mdi:pause
+    on_press:
+      - script.execute: { id: send_necx, cmd: 0x1D }
+  - platform: template
+    name: "CD Stop"
+    icon: mdi:stop
+    on_press:
+      - script.execute: { id: send_necx, cmd: 0x1C }
+  - platform: template
+    name: "CD Previous Track"
+    icon: mdi:skip-previous
+    on_press:
+      - script.execute: { id: send_necx, cmd: 0x04 }
+  - platform: template
+    name: "CD Next Track"
+    icon: mdi:skip-next
+    on_press:
+      - script.execute: { id: send_necx, cmd: 0x0C }
+  - platform: template
+    name: "CD Rewind"
+    icon: mdi:rewind
+    on_press:
+      - script.execute: { id: send_necx, cmd: 0x05 }
+  - platform: template
+    name: "CD Fast Forward"
+    icon: mdi:fast-forward
+    on_press:
+      - script.execute: { id: send_necx, cmd: 0x0D }
+  - platform: template
+    name: "CD Eject"
+    icon: mdi:eject
+    on_press:
+      - script.execute: { id: send_necx, cmd: 0x07 }
+  - platform: template
+    name: "CD Power On"
+    icon: mdi:power-on
+    on_press:
+      - script.execute: { id: send_necx, cmd: 0x46 }
+  - platform: template
+    name: "CD Power Off"
+    icon: mdi:power-off
+    on_press:
+      - script.execute: { id: send_necx, cmd: 0x45 }
+  - platform: template
+    name: "CD Display Brightness"
+    icon: mdi:brightness-6
+    on_press:
+      - script.execute: { id: send_necx, cmd: 0x47 }
+
+  # ----- Code testers -----
+  - platform: template
+    name: "Send RC5 test code"
+    entity_category: config
+    on_press:
+      - script.execute:
+          id: send_rc5
+          addr: !lambda "return (int) id(rc5_addr).state;"
+          cmd: !lambda "return (int) id(rc5_cmd).state;"
+  - platform: template
+    name: "Send CD NECx test code"
+    entity_category: config
+    on_press:
+      - script.execute:
+          id: send_necx
+          cmd: !lambda "return (int) id(necx_cmd).state;"
+
+number:
+  # How many repeated frames one Volume press sends (~0.11 s of "hold" each).
+  - platform: template
+    id: volume_step
+    name: "Volume Step"
+    icon: mdi:knob
+    entity_category: config
+    min_value: 1
+    max_value: 30
+    step: 1
+    initial_value: 4
+    optimistic: true
+    restore_value: true
+    mode: box
+  - platform: template
+    id: rc5_addr
+    name: "Test RC5 address"
+    entity_category: config
+    min_value: 0
+    max_value: 31
+    step: 1
+    initial_value: 16
+    optimistic: true
+    mode: box
+  - platform: template
+    id: rc5_cmd
+    name: "Test RC5 command"
+    entity_category: config
+    min_value: 0
+    max_value: 127
+    step: 1
+    initial_value: 0
+    optimistic: true
+    mode: box
+  - platform: template
+    id: necx_cmd
+    name: "Test CD NECx command"
+    entity_category: config
+    min_value: 0
+    max_value: 255
+    step: 1
+    initial_value: 0
+    optimistic: true
+    mode: box

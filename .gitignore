@@ -1,0 +1,14 @@
+# Python virtual environments
+.venv/
+.venv-esphome/
+
+# Local ESP-IDF installer config (machine-specific paths)
+eim_config.toml
+
+# ESPHome build output and secrets
+.esphome/
+secrets.yaml
+
+# Logs and OS clutter
+*.log
+.DS_Store
